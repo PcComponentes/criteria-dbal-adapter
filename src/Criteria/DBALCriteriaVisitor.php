@@ -6,14 +6,15 @@ namespace PcComponentes\CriteriaDBALAdapter\Criteria;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Query\QueryBuilder;
-use Pccomponentes\Criteria\Domain\Criteria\AndFilter;
 use Pccomponentes\Criteria\Domain\Criteria\Criteria;
 use Pccomponentes\Criteria\Domain\Criteria\Filter;
 use Pccomponentes\Criteria\Domain\Criteria\FilterInterface;
 use Pccomponentes\Criteria\Domain\Criteria\FilterOperator;
 use Pccomponentes\Criteria\Domain\Criteria\FilterVisitorInterface;
+use Pccomponentes\Criteria\Domain\Criteria\Logic\AndFilter;
+use Pccomponentes\Criteria\Domain\Criteria\Logic\Filter as LogicalFilter;
+use Pccomponentes\Criteria\Domain\Criteria\Logic\OrFilter;
 use Pccomponentes\Criteria\Domain\Criteria\Order;
-use Pccomponentes\Criteria\Domain\Criteria\OrFilter;
 
 final class DBALCriteriaVisitor implements FilterVisitorInterface
 {
@@ -55,43 +56,47 @@ final class DBALCriteriaVisitor implements FilterVisitorInterface
 
     public function visitAnd(AndFilter $filter): string
     {
-        return '( ' . $this->buildExpression($filter->left()) . ' AND ' . $this->buildExpression(
-                $filter->right()
-            ) . ' )';
+        return $this->buildGroup($filter, ' AND ', '1=1');
     }
 
     public function visitOr(OrFilter $filter): string
     {
-        return '( ' . $this->buildExpression($filter->left()) . ' OR ' . $this->buildExpression(
-                $filter->right()
-            ) . ' )';
+        return $this->buildGroup($filter, ' OR ', '1=0');
     }
 
     public function visitFilter(Filter $filter): string
     {
-        $this->countParams++;
+        $field = $filter->field()->value();
+        $expression = $this->mapFieldValue($field) . ' ' . $this->mapOperator($filter);
+
+        if (\in_array($filter->operator()->value(), [FilterOperator::IS_NULL, FilterOperator::IS_NOT_NULL], true)) {
+            return $expression;
+        }
+
+        $parameter = $field . ++$this->countParams;
 
         $this->queryBuilder->setParameter(
-            $filter->field()->value() . $this->countParams,
+            $parameter,
             $this->mapParameter($filter),
             $this->mapType($filter),
         );
 
-        return $this->mapFieldValue($filter->field()->value())
-            . ' '
-            . $this->mapOperator($filter)
-            . ' '
-            . $this->parameterExpression($filter);
+        return $expression . ' ' . $this->parameterExpression($filter, ':' . $parameter);
     }
 
-    private function parameterExpression(Filter $filter): string
+    private function buildGroup(LogicalFilter $filter, string $separator, string $emptyExpression): string
     {
-        if (\in_array($filter->operator()->value(), [FilterOperator::IS_NULL, FilterOperator::IS_NOT_NULL], true)) {
-            return '';
+        $expressions = [];
+
+        foreach ($filter as $child) {
+            $expressions[] = $this->buildExpression($child);
         }
 
-        $parameterName = ':' . $filter->field()->value() . $this->countParams;
+        return [] === $expressions ? $emptyExpression : '( ' . \implode($separator, $expressions) . ' )';
+    }
 
+    private function parameterExpression(Filter $filter, string $parameterName): string
+    {
         if (\in_array($filter->operator()->value(), [FilterOperator::IN, FilterOperator::NOT_IN], true)) {
             return '(' . $parameterName . ')';
         }

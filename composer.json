@@ -10,9 +10,9 @@
     }
   ],
   "require": {
-    "php": "^8.1",
+    "php": "^8.4",
     "doctrine/dbal": "^3.0",
-    "pccomponentes/criteria": "^1.2"
+    "pccomponentes/criteria": "^2.1.1"
   },
   "autoload": {
     "psr-4": {
